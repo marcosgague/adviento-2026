@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Calendario de adviento</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{min-height:100vh;display:grid;place-items:center;padding:20px;background:#2a5739;color:#2b1d1a;font-family:system-ui,sans-serif}
+  form{width:min(100%,360px);background:#fbf3e4;border:8px solid #a4282b;border-radius:20px;padding:28px 22px;text-align:center}
+  h1{font:700 1.5rem Georgia,serif;margin-bottom:8px}
+  input{width:100%;font-size:1.05rem;padding:12px;border:2px solid #c9b896;border-radius:10px;margin:16px 0 12px;text-align:center}
+  button{font:700 1rem system-ui,sans-serif;background:#a4282b;color:#fff;border:0;border-radius:999px;padding:12px 28px;cursor:pointer}
+  button:disabled{opacity:.6}
+  #aviso{min-height:1.4em;margin-top:12px;color:#a4282b}
+</style>
+</head>
+<body>
+<form id="f">
+  <h1>Calendario de adviento 🎄</h1>
+  <p>Escribe la contraseña secreta</p>
+  <input id="c" type="password" autocomplete="current-password" autocapitalize="off" aria-label="Contraseña" required>
+  <button id="b">Abrir</button>
+  <p id="aviso" aria-live="polite"></p>
+</form>
+<script>
+(() => {
+  const ITERACIONES = 600000, GUARDADA = 'adviento-llave';
+  const f = document.getElementById('f'), c = document.getElementById('c'), b = document.getElementById('b'), aviso = document.getElementById('aviso');
+  const aHex = u => Array.from(u, x => x.toString(16).padStart(2, '0')).join('');
+  const deHex = h => new Uint8Array(h.match(/../g).map(x => parseInt(x, 16)));
+  let paquete;
+  const bajar = () => paquete || (paquete = fetch('datos.bin', {cache: 'no-cache'}).then(r => { if (!r.ok) throw new Error('red'); return r.arrayBuffer(); })
+    .then(a => new Uint8Array(a)).catch(e => { paquete = null; throw e; }));
+  async function abrir(bytes){
+    const datos = await bajar();
+    const llave = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['decrypt']);
+    const claro = await crypto.subtle.decrypt({name: 'AES-GCM', iv: datos.slice(16, 28)}, llave, datos.slice(28));
+    try { localStorage.setItem(GUARDADA, aHex(bytes)); } catch {}
+    document.open(); document.write(new TextDecoder().decode(claro)); document.close();
+  }
+  f.onsubmit = async e => {
+    e.preventDefault(); b.disabled = true; aviso.textContent = 'Abriendo…';
+    try {
+      const datos = await bajar();
+      const texto = c.value.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(texto), 'PBKDF2', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: datos.slice(0, 16), iterations: ITERACIONES}, base, 256);
+      await abrir(new Uint8Array(bits));
+    } catch (error) {
+      aviso.textContent = error.name === 'OperationError' ? 'Esa no es 😏 Prueba otra vez.' : 'No se ha podido cargar. Revisa la conexión.';
+      b.disabled = false;
+    }
+  };
+  // Si ya entró en este móvil, no se la vuelve a pedir
+  let previa; try { previa = localStorage.getItem(GUARDADA); } catch {}
+  if (previa) { aviso.textContent = 'Abriendo…'; abrir(deHex(previa)).catch(() => { aviso.textContent = ''; }); }
+})();
+</script>
+</body>
+</html>
